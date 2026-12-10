@@ -1,137 +1,37 @@
-const OCARINA_SONGS = [
-  {
-    id: "zeldas-lullaby",
-    title: "Zelda's Lullaby",
-    category: "Ocarina of Time",
-    notes: [
-      { key: "CL", dur: 0.55 }, { key: "CU", dur: 0.3 }, { key: "CR", dur: 0.75 },
-      { key: "CL", dur: 0.55 }, { key: "CU", dur: 0.3 }, { key: "CR", dur: 0.85 }
-    ]
-  },
-  {
-    id: "eponas-song",
-    title: "Epona's Song",
-    category: "Ocarina of Time",
-    notes: [
-      { key: "CU", dur: 0.32 }, { key: "CL", dur: 0.32 }, { key: "CR", dur: 0.65 },
-      { key: "CU", dur: 0.32 }, { key: "CL", dur: 0.32 }, { key: "CR", dur: 0.75 }
-    ]
-  },
-  {
-    id: "sarias-song",
-    title: "Saria's Song",
-    category: "Ocarina of Time",
-    notes: [
-      { key: "CD", dur: 0.25 }, { key: "CR", dur: 0.25 }, { key: "CL", dur: 0.45 },
-      { key: "CD", dur: 0.25 }, { key: "CR", dur: 0.25 }, { key: "CL", dur: 0.55 }
-    ]
-  },
-  {
-    id: "suns-song",
-    title: "Sun's Song",
-    category: "Ocarina of Time",
-    notes: [
-      { key: "CR", dur: 0.24 }, { key: "CD", dur: 0.24 }, { key: "CU", dur: 0.55 },
-      { key: "CR", dur: 0.24 }, { key: "CD", dur: 0.24 }, { key: "CU", dur: 0.65 }
-    ]
-  },
-  {
-    id: "song-of-time",
-    title: "Song of Time",
-    category: "Ocarina of Time",
-    notes: [
-      { key: "CR", dur: 0.45 }, { key: "A", dur: 0.75 }, { key: "CD", dur: 0.45 },
-      { key: "CR", dur: 0.45 }, { key: "A", dur: 0.75 }, { key: "CD", dur: 0.65 }
-    ]
-  },
-  {
-    id: "song-of-storms",
-    title: "Song of Storms",
-    category: "Ocarina of Time",
-    notes: [
-      { key: "A", dur: 0.24 }, { key: "CD", dur: 0.24 }, { key: "CU", dur: 0.55 },
-      { key: "A", dur: 0.24 }, { key: "CD", dur: 0.24 }, { key: "CU", dur: 0.65 }
-    ]
-  },
-  {
-    id: "minuet-of-forest",
-    title: "Minuet of Forest",
-    category: "Warp Songs",
-    notes: [
-      { key: "A", dur: 0.3 }, { key: "CU", dur: 0.3 }, { key: "CL", dur: 0.5 },
-      { key: "CR", dur: 0.3 }, { key: "CL", dur: 0.3 }, { key: "CR", dur: 0.65 }
-    ]
-  },
-  {
-    id: "bolero-of-fire",
-    title: "Bolero of Fire",
-    category: "Warp Songs",
-    notes: [
-      { key: "CD", dur: 0.26 }, { key: "A", dur: 0.26 }, { key: "CD", dur: 0.26 }, { key: "A", dur: 0.26 },
-      { key: "CR", dur: 0.26 }, { key: "CD", dur: 0.26 }, { key: "CR", dur: 0.26 }, { key: "CD", dur: 0.6 }
-    ]
-  },
-  {
-    id: "serenade-of-water",
-    title: "Serenade of Water",
-    category: "Warp Songs",
-    notes: [
-      { key: "A", dur: 0.42 }, { key: "CD", dur: 0.42 }, { key: "CR", dur: 0.42 },
-      { key: "CR", dur: 0.42 }, { key: "CL", dur: 0.75 }
-    ]
-  },
-  {
-    id: "nocturne-of-shadow",
-    title: "Nocturne of Shadow",
-    category: "Warp Songs",
-    notes: [
-      { key: "CL", dur: 0.45 }, { key: "CR", dur: 0.45 }, { key: "CR", dur: 0.28 }, { key: "A", dur: 0.28 },
-      { key: "CL", dur: 0.28 }, { key: "CR", dur: 0.28 }, { key: "CD", dur: 0.75 }
-    ]
-  },
-  {
-    id: "requiem-of-spirit",
-    title: "Requiem of Spirit",
-    category: "Warp Songs",
-    notes: [
-      { key: "A", dur: 0.5 }, { key: "CD", dur: 0.32 }, { key: "A", dur: 0.5 },
-      { key: "CR", dur: 0.32 }, { key: "CD", dur: 0.32 }, { key: "A", dur: 0.8 }
-    ]
-  },
-  {
-    id: "prelude-of-light",
-    title: "Prelude of Light",
-    category: "Warp Songs",
-    notes: [
-      { key: "CU", dur: 0.28 }, { key: "CR", dur: 0.52 }, { key: "CU", dur: 0.28 },
-      { key: "CR", dur: 0.28 }, { key: "CL", dur: 0.28 }, { key: "CU", dur: 0.75 }
-    ]
-  },
-  {
-    id: "song-of-healing",
-    title: "Song of Healing",
-    category: "Majora's Mask",
-    notes: [
-      { key: "CL", dur: 0.42 }, { key: "CR", dur: 0.42 }, { key: "CD", dur: 0.58 },
-      { key: "CL", dur: 0.42 }, { key: "CR", dur: 0.42 }, { key: "CD", dur: 0.68 }
-    ]
-  },
-  {
-    id: "song-of-soaring",
-    title: "Song of Soaring",
-    category: "Majora's Mask",
-    notes: [
-      { key: "CD", dur: 0.26 }, { key: "CL", dur: 0.26 }, { key: "CU", dur: 0.52 },
-      { key: "CD", dur: 0.26 }, { key: "CL", dur: 0.26 }, { key: "CU", dur: 0.62 }
-    ]
-  },
-  {
-    id: "oath-to-order",
-    title: "Oath to Order",
-    category: "Majora's Mask",
-    notes: [
-      { key: "CR", dur: 0.55 }, { key: "CD", dur: 0.35 }, { key: "A", dur: 0.35 },
-      { key: "CD", dur: 0.35 }, { key: "CR", dur: 0.55 }, { key: "CU", dur: 0.8 }
-    ]
-  }
-];
+const BASE_NOTES = {
+  A:  { label: "A",  name: "D4", freq: 293.66, staffPos: 0 },
+  CD: { label: "C▼", name: "F4", freq: 349.23, staffPos: 2 },
+  CR: { label: "C▶", name: "A4", freq: 440.00, staffPos: 4 },
+  CL: { label: "C◀", name: "B4", freq: 493.88, staffPos: 5 },
+  CU: { label: "C▲", name: "D5", freq: 587.33, staffPos: 7 },
+  DD: { label: "D▼", name: "C3", freq: 130.81, staffPos: -3 },
+  DR: { label: "D▶", name: "E3", freq: 164.81, staffPos: -2 },
+  DL: { label: "D◀", name: "F3", freq: 174.61, staffPos: -1 },
+  DU: { label: "D▲", name: "G3", freq: 196.00, staffPos: 0 },
+  B:  { label: "B",  name: "D3", freq: 146.83, staffPos: -2 }
+};
+
+const SONGS = {
+  zelda: [
+    { title: "Zelda's Lullaby", seq: ["CL", "CU", "CR", "CL", "CU", "CR"] },
+    { title: "Song of Storms", seq: ["A", "CD", "CU", "A", "CD", "CU"] },
+    { title: "Song of Time", seq: ["CR", "A", "CD", "CR", "A", "CD"] },
+    { title: "Saria's Song", seq: ["CD", "CR", "CL", "CD", "CR", "CL"] },
+    { title: "Epona's Song", seq: ["CU", "CL", "CR", "CU", "CL", "CR"] },
+    { title: "Song of Healing", seq: ["CL", "CR", "CD", "CL", "CR", "CD"] },
+    { title: "Sonata of Awakening", seq: ["CU", "CL", "CU", "CL", "A", "CR", "A"] },
+    { title: "Goron Lullaby", seq: ["A", "CR", "CL", "A", "CR", "CL", "CR", "A"] },
+    { title: "New Wave Bossa Nova", seq: ["CL", "CU", "CL", "CR", "CD", "CL", "CR"] },
+    { title: "Oath to Order", seq: ["CR", "CD", "A", "CD", "CR", "CU"] }
+  ],
+  meme: [
+    { title: "Megalovania", seq: ["A", "A", "CU", "CR", "CD", "A", "CD", "CR"] },
+    { title: "Never Gonna Give You Up", seq: ["A", "CD", "CR", "CD", "CL", "CL", "CR"] },
+    { title: "Sandstorm", seq: ["CL", "CL", "CL", "CL", "CL", "CU", "CU", "CR"] },
+    { title: "Coffin Dance", seq: ["CD", "CD", "CU", "CL", "CR", "CD", "CR", "CL"] },
+    { title: "Wii Shop Channel", seq: ["CD", "CR", "CL", "CR", "CD", "A", "A", "A"] },
+    { title: "Among Us Drip", seq: ["CD", "CR", "CL", "CU", "CL", "CR", "CD"] }
+  ]
+};
+
+const ALL_SONGS = [...SONGS.zelda, ...SONGS.meme];

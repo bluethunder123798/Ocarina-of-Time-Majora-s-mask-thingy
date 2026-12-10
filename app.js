@@ -1,387 +1,525 @@
 (() => {
-  const NOTE_MAP = {
-    A:  { freq: 293.66, label: "D4", symbol: "A",  color: "blue",   topPct: 80 },
-    CD: { freq: 349.23, label: "F4", symbol: "▼",  color: "yellow", topPct: 60 },
-    CR: { freq: 440.00, label: "A4", symbol: "▶",  color: "yellow", topPct: 40 },
-    CL: { freq: 493.88, label: "B4", symbol: "◀",  color: "yellow", topPct: 22 },
-    CU: { freq: 587.33, label: "D5", symbol: "▲",  color: "yellow", topPct: 5 }
-  };
+  const synth = new ZeldaSynthEngine();
+  let allControllerMode = false;
+  let micMode = "off";
+  const playedHistory = [];
+  let recentButtonSeq = [];
 
-  let audioCtx = null;
-  let pitchShift = 0; // -1 flat, 0 natural, +1 sharp
-  let selectedSong = null;
-  let mode = "free"; // "free" | "auto" | "learn"
-  let learnIndex = 0;
-  let autoTimers = [];
-  let recentBuffer = [];
+  const canvas = document.getElementById("staff-canvas");
+  const ctx = canvas.getContext("2d");
+  const readoutEl = document.getElementById("active-note-readout");
+  const bannerEl = document.getElementById("recognized-banner");
 
-  const buttons = document.querySelectorAll(".oca-btn");
-  const notesTrack = document.getElementById("notes-track");
-  const activeNoteLabel = document.getElementById("active-note-label");
-  const songTitleDisplay = document.getElementById("song-title-display");
-  const practiceControls = document.getElementById("practice-controls");
-  const sequenceStrip = document.getElementById("sequence-strip");
-  const melodyModal = document.getElementById("melody-modal");
-  const songList = document.getElementById("song-list");
-  const toastEl = document.getElementById("toast");
-
-  const btnFlat = document.getElementById("btn-flat");
-  const btnSharp = document.getElementById("btn-sharp");
-  const btnClearStaff = document.getElementById("btn-clear-staff");
-  const btnMelodyBook = document.getElementById("btn-melody-book");
-  const btnFreePlay = document.getElementById("btn-free-play");
-  const btnCloseModal = document.getElementById("btn-close-modal");
-  const btnAutoPlay = document.getElementById("btn-auto-play");
-  const btnLearnMode = document.getElementById("btn-learn-mode");
-  const btnStopSong = document.getElementById("btn-stop-song");
-
-  function ensureAudio() {
-    if (!audioCtx) {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AudioContextClass();
-    }
-    if (audioCtx.state === "suspended") {
-      audioCtx.resume();
-    }
-  }
-
-  function playOcarinaTone(baseFreq, durationSec = 0.42, shift = pitchShift) {
-    ensureAudio();
-    const now = audioCtx.currentTime;
-    const freq = baseFreq * Math.pow(2, shift / 12);
-
-    const osc = audioCtx.createOscillator();
-    const subOsc = audioCtx.createOscillator();
-    const vibrato = audioCtx.createOscillator();
-    const vibratoGain = audioCtx.createGain();
-    const masterGain = audioCtx.createGain();
-
-    // Warm breathy ocarina timbre
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(freq, now);
-
-    subOsc.type = "triangle";
-    subOsc.frequency.setValueAtTime(freq * 2, now);
-
-    const subGain = audioCtx.createGain();
-    subGain.gain.setValueAtTime(0.06, now);
-
-    // Subtle vocal vibrato
-    vibrato.type = "sine";
-    vibrato.frequency.setValueAtTime(5.4, now);
-    vibratoGain.gain.setValueAtTime(3.2, now);
-    vibrato.connect(vibratoGain);
-    vibratoGain.connect(osc.frequency);
-
-    // Envelope
-    masterGain.gain.setValueAtTime(0.001, now);
-    masterGain.gain.exponentialRampToValueAtTime(0.32, now + 0.045);
-    masterGain.gain.exponentialRampToValueAtTime(0.22, now + durationSec * 0.7);
-    masterGain.gain.exponentialRampToValueAtTime(0.0008, now + durationSec + 0.14);
-
-    osc.connect(masterGain);
-    subOsc.connect(subGain);
-    subGain.connect(masterGain);
-    masterGain.connect(audioCtx.destination);
-
-    osc.start(now);
-    subOsc.start(now);
-    vibrato.start(now);
-
-    const stopAt = now + durationSec + 0.16;
-    osc.stop(stopAt);
-    subOsc.stop(stopAt);
-    vibrato.stop(stopAt);
-  }
-
-  function renderNoteOnStaff(key, shift = pitchShift) {
-    const info = NOTE_MAP[key];
-    if (!info) return;
-
-    const noteEl = document.createElement("div");
-    noteEl.className = "staff-note";
-
-    const head = document.createElement("div");
-    head.className = `note-head ${info.color}`;
-    head.style.top = `${info.topPct}%`;
-    const accidental = shift === 1 ? "♯" : shift === -1 ? "♭" : "";
-    head.textContent = info.symbol + accidental;
-
-    noteEl.appendChild(head);
-    notesTrack.appendChild(noteEl);
-
-    while (notesTrack.children.length > 12) {
-      notesTrack.removeChild(notesTrack.firstChild);
-    }
-    notesTrack.scrollLeft = notesTrack.scrollWidth;
-
-    activeNoteLabel.textContent = `Played: ${info.label}${accidental} (${info.symbol})`;
-  }
-
-  function flashButton(key, durationMs = 240) {
-    const btn = document.querySelector(`.oca-btn[data-key="${key}"]`);
-    if (!btn) return;
-    btn.classList.add("playing");
-    setTimeout(() => btn.classList.remove("playing"), durationMs);
-  }
-
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.remove("hidden");
-    clearTimeout(toastEl._timer);
-    toastEl._timer = setTimeout(() => toastEl.classList.add("hidden"), 2500);
-  }
-
-  function clearAutoTimers() {
-    autoTimers.forEach(id => clearTimeout(id));
-    autoTimers = [];
-  }
-
-  function updateTargetHighlight() {
-    buttons.forEach(b => b.classList.remove("target-next"));
-    if (mode !== "learn" || !selectedSong) return;
-
-    const step = selectedSong.notes[learnIndex];
-    if (step) {
-      const targetBtn = document.querySelector(`.oca-btn[data-key="${step.key}"]`);
-      if (targetBtn) targetBtn.classList.add("target-next");
-    }
-    renderSequenceStrip();
-  }
-
-  function renderSequenceStrip() {
-    if (!selectedSong) {
-      sequenceStrip.classList.add("hidden");
+  function triggerNoteOn(keyId, source = "manual") {
+    if ((keyId.startsWith("D") || keyId === "B") && !allControllerMode && source === "gamepad") {
       return;
     }
-    sequenceStrip.classList.remove("hidden");
-    sequenceStrip.innerHTML = "";
+    const started = synth.startNote(keyId);
+    if (!started) return;
 
-    selectedSong.notes.forEach((step, idx) => {
-      const chip = document.createElement("span");
-      chip.className = "seq-chip";
-      if (mode === "learn") {
-        if (idx < learnIndex) chip.classList.add("done");
-        if (idx === learnIndex) chip.classList.add("current");
-      }
-      chip.textContent = NOTE_MAP[step.key].symbol;
-      sequenceStrip.appendChild(chip);
+    const noteDef = BASE_NOTES[keyId];
+    const el = document.querySelector(`[data-note="${keyId}"], [data-dpad="${keyId}"]`);
+    if (el) el.classList.add("pressed");
+
+    let shiftText = "";
+    if (synth.modifiers.flat) shiftText += "♭";
+    if (synth.modifiers.sharp) shiftText += "♯";
+    if (synth.modifiers.octave) shiftText += "+8va";
+
+    readoutEl.textContent = `Playing: ${noteDef.label} (${noteDef.name}${shiftText}) — ${synth.instrument.toUpperCase()}`;
+
+    playedHistory.push({
+      keyId,
+      label: noteDef.label,
+      staffPos: noteDef.staffPos + (synth.modifiers.octave ? 4 : 0),
+      isA: keyId === "A",
+      isDpad: keyId.startsWith("D") || keyId === "B"
     });
+    if (playedHistory.length > 14) playedHistory.shift();
+
+    if (["A", "CD", "CR", "CL", "CU"].includes(keyId)) {
+      recentButtonSeq.push(keyId);
+      if (recentButtonSeq.length > 12) recentButtonSeq.shift();
+      checkMelodyMatch();
+    }
+
+    drawStaff();
   }
 
-  function checkFreePlayMatch(key) {
-    recentBuffer.push(key);
-    if (recentBuffer.length > 10) recentBuffer.shift();
+  function triggerNoteOff(keyId) {
+    synth.stopNote(keyId);
+    const el = document.querySelector(`[data-note="${keyId}"], [data-dpad="${keyId}"]`);
+    if (el) el.classList.remove("pressed");
+  }
 
-    for (const song of OCARINA_SONGS) {
-      const seq = song.notes.map(n => n.key);
-      if (recentBuffer.length >= seq.length) {
-        const tail = recentBuffer.slice(-seq.length);
-        if (tail.every((val, i) => val === seq[i])) {
-          showToast(`✨ You played ${song.title}!`);
-          recentBuffer = [];
-          break;
-        }
+  function checkMelodyMatch() {
+    const joined = recentButtonSeq.join(",");
+    for (const song of ALL_SONGS) {
+      const target = song.seq.join(",");
+      if (joined.endsWith(target)) {
+        bannerEl.textContent = `Played: ${song.title}!`;
+        recentButtonSeq = [];
+        setTimeout(() => {
+          if (bannerEl.textContent.includes(song.title)) bannerEl.textContent = "";
+        }, 4000);
+        break;
       }
     }
   }
 
-  function handleNoteInput(key, isAutomated = false, customDur = 0.4) {
-    const info = NOTE_MAP[key];
-    if (!info) return;
+  function drawStaff() {
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
 
-    const shiftToUse = isAutomated ? 0 : pitchShift;
-    playOcarinaTone(info.freq, customDur, shiftToUse);
-    flashButton(key, Math.max(180, customDur * 850));
-    renderNoteOnStaff(key, shiftToUse);
-
-    if (isAutomated) return;
-
-    if (mode === "learn" && selectedSong) {
-      const expected = selectedSong.notes[learnIndex];
-      if (expected && expected.key === key) {
-        learnIndex++;
-        if (learnIndex >= selectedSong.notes.length) {
-          showToast(`🎉 Mastered ${selectedSong.title}!`);
-          learnIndex = 0;
-          setTimeout(updateTargetHighlight, 450);
-        } else {
-          updateTargetHighlight();
-        }
-      } else {
-        activeNoteLabel.textContent = `Try ${NOTE_MAP[expected.key].symbol} (${NOTE_MAP[expected.key].label})`;
-      }
-    } else {
-      checkFreePlayMatch(key);
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 2;
+    const topY = 34;
+    const gap = 16;
+    for (let i = 0; i < 5; i++) {
+      const y = topY + i * gap;
+      ctx.beginPath();
+      ctx.moveTo(24, y);
+      ctx.lineTo(w - 24, y);
+      ctx.stroke();
     }
+
+    ctx.fillStyle = "#334155";
+    ctx.font = "68px serif";
+    ctx.fillText("𝄞", 28, 102);
+
+    const startX = 110;
+    const stepX = 54;
+    playedHistory.forEach((n, idx) => {
+      const x = startX + idx * stepX;
+      const y = 114 - n.staffPos * 8;
+
+      ctx.beginPath();
+      ctx.arc(x, y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = n.isA ? "#2563eb" : (n.isDpad ? "#22c55e" : "#eab308");
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#0f172a";
+      ctx.stroke();
+
+      ctx.fillStyle = n.isA ? "#ffffff" : "#0f172a";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(n.label, x, y);
+    });
   }
 
-  function startAutoPlay() {
-    if (!selectedSong) return;
-    clearAutoTimers();
-    mode = "auto";
-    btnAutoPlay.classList.add("active");
-    btnLearnMode.classList.remove("active");
-    buttons.forEach(b => b.classList.remove("target-next"));
-    notesTrack.innerHTML = "";
-    renderSequenceStrip();
+  drawStaff();
 
-    let elapsedMs = 150;
-    selectedSong.notes.forEach((step, idx) => {
-      const t = setTimeout(() => {
-        // Highlight current chip during auto-play
-        const chips = sequenceStrip.querySelectorAll(".seq-chip");
-        chips.forEach((c, cIdx) => {
-          c.classList.toggle("current", cIdx === idx);
-          c.classList.toggle("done", cIdx < idx);
-        });
-        handleNoteInput(step.key, true, step.dur);
-      }, elapsedMs);
-      autoTimers.push(t);
-      elapsedMs += step.dur * 1000 + 95;
-    });
+  // Melody Book
+  let currentTab = "zelda";
+  const songGrid = document.getElementById("song-grid");
 
-    const endTimer = setTimeout(() => {
-      btnAutoPlay.classList.remove("active");
-      sequenceStrip.querySelectorAll(".seq-chip").forEach(c => {
-        c.classList.remove("current");
-        c.classList.add("done");
+  function renderSongBook() {
+    songGrid.innerHTML = "";
+    SONGS[currentTab].forEach((song) => {
+      const card = document.createElement("div");
+      card.className = "song-card";
+
+      const title = document.createElement("div");
+      title.className = "song-title";
+      title.innerHTML = `<span>${song.title}</span><span style="font-size:0.75rem;color:var(--accent)">▶ Play</span>`;
+
+      const notesRow = document.createElement("div");
+      notesRow.className = "song-notes";
+      song.seq.forEach((k) => {
+        const badge = document.createElement("span");
+        badge.className = `note-badge ${k === "A" ? "A" : ""}`;
+        badge.textContent = BASE_NOTES[k].label;
+        notesRow.appendChild(badge);
       });
-      showToast(`🎶 Finished ${selectedSong.title}`);
-    }, elapsedMs + 150);
-    autoTimers.push(endTimer);
-  }
 
-  function startLearnMode() {
-    if (!selectedSong) return;
-    clearAutoTimers();
-    mode = "learn";
-    learnIndex = 0;
-    btnLearnMode.classList.add("active");
-    btnAutoPlay.classList.remove("active");
-    notesTrack.innerHTML = "";
-    updateTargetHighlight();
-    activeNoteLabel.textContent = "Tap the glowing button!";
-  }
-
-  function enterFreePlay() {
-    clearAutoTimers();
-    selectedSong = null;
-    mode = "free";
-    learnIndex = 0;
-    recentBuffer = [];
-    songTitleDisplay.textContent = "Free Play";
-    practiceControls.classList.add("hidden");
-    sequenceStrip.classList.add("hidden");
-    btnFreePlay.classList.add("active");
-    btnAutoPlay.classList.remove("active");
-    btnLearnMode.classList.remove("active");
-    buttons.forEach(b => b.classList.remove("target-next"));
-  }
-
-  function selectSong(song, initialAction = "learn") {
-    selectedSong = song;
-    songTitleDisplay.textContent = song.title;
-    practiceControls.classList.remove("hidden");
-    btnFreePlay.classList.remove("active");
-    melodyModal.classList.add("hidden");
-    renderSequenceStrip();
-
-    if (initialAction === "auto") {
-      startAutoPlay();
-    } else {
-      startLearnMode();
-    }
-  }
-
-  function buildMelodyBook() {
-    songList.innerHTML = "";
-    OCARINA_SONGS.forEach(song => {
-      const item = document.createElement("div");
-      item.className = "song-item";
-
-      const symbols = song.notes.map(n => NOTE_MAP[n.key].symbol).join(" ");
-      item.innerHTML = `
-        <div class="song-meta">
-          <h3>${song.title}</h3>
-          <p>${symbols}</p>
-        </div>
-        <div class="song-actions">
-          <button class="mini-btn" data-action="auto">▶ Auto</button>
-          <button class="mini-btn" data-action="learn">🎓 Learn</button>
-        </div>
-      `;
-
-      item.querySelector('[data-action="auto"]').addEventListener("click", () => selectSong(song, "auto"));
-      item.querySelector('[data-action="learn"]').addEventListener("click", () => selectSong(song, "learn"));
-      songList.appendChild(item);
+      card.appendChild(title);
+      card.appendChild(notesRow);
+      card.addEventListener("click", () => {
+        synth.ensureAudio();
+        song.seq.forEach((keyId, i) => {
+          setTimeout(() => {
+            triggerNoteOn(keyId);
+            setTimeout(() => triggerNoteOff(keyId), 260);
+          }, i * 330);
+        });
+      });
+      songGrid.appendChild(card);
     });
   }
 
-  // Button touch / click handlers
-  buttons.forEach(btn => {
-    const trigger = (e) => {
-      e.preventDefault();
-      if (mode === "auto") {
-        clearAutoTimers();
-        btnAutoPlay.classList.remove("active");
-        mode = "free";
-      }
-      handleNoteInput(btn.dataset.key, false, 0.42);
-    };
-    btn.addEventListener("pointerdown", trigger);
+  renderSongBook();
+
+  document.getElementById("tab-zelda").addEventListener("click", (e) => {
+    currentTab = "zelda";
+    e.target.classList.add("selected");
+    document.getElementById("tab-meme").classList.remove("selected");
+    renderSongBook();
   });
 
-  // Keyboard support for desktop testing
+  document.getElementById("tab-meme").addEventListener("click", (e) => {
+    currentTab = "meme";
+    e.target.classList.add("selected");
+    document.getElementById("tab-zelda").classList.remove("selected");
+    renderSongBook();
+  });
+
+  // Instrument & Toolbar Controls
+  document.querySelectorAll("#instrument-selector .chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#instrument-selector .chip").forEach((b) => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      synth.instrument = btn.dataset.inst;
+    });
+  });
+
+  const allCtrlBtn = document.getElementById("btn-all-ctrl");
+  allCtrlBtn.addEventListener("click", () => {
+    allControllerMode = !allControllerMode;
+    allCtrlBtn.textContent = `All-Controller: ${allControllerMode ? "ON" : "OFF"}`;
+    allCtrlBtn.classList.toggle("toggle-on", allControllerMode);
+  });
+
+  document.getElementById("btn-clear-staff").addEventListener("click", () => {
+    playedHistory.length = 0;
+    recentButtonSeq = [];
+    bannerEl.textContent = "";
+    drawStaff();
+  });
+
+  // Multi-Touch & Pointer Controls
+  function bindHoldButton(el, onDown, onUp) {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      onDown();
+    });
+    const release = (e) => {
+      e.preventDefault();
+      onUp();
+    };
+    el.addEventListener("pointerup", release);
+    el.addEventListener("pointercancel", release);
+  }
+
+  document.querySelectorAll("[data-note]").forEach((btn) => {
+    const key = btn.dataset.note;
+    bindHoldButton(btn, () => triggerNoteOn(key, "touch"), () => triggerNoteOff(key));
+  });
+
+  document.querySelectorAll("[data-dpad]").forEach((btn) => {
+    const key = btn.dataset.dpad;
+    bindHoldButton(btn, () => triggerNoteOn(key, "touch"), () => triggerNoteOff(key));
+  });
+
+  document.querySelectorAll("[data-mod]").forEach((btn) => {
+    const mod = btn.dataset.mod;
+    bindHoldButton(
+      btn,
+      () => { synth.modifiers[mod] = true; btn.classList.add("pressed"); synth.updateActivePitches(); },
+      () => { synth.modifiers[mod] = false; btn.classList.remove("pressed"); synth.updateActivePitches(); }
+    );
+  });
+
+  // Virtual Analog Stick
+  const stickWell = document.getElementById("stick-well");
+  const stickNub = document.getElementById("stick-nub");
+  let stickDragging = false;
+
+  function updateStickPosition(clientX, clientY) {
+    const rect = stickWell.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width / 2 - 28;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    stickNub.style.transform = `translate(${dx}px, ${dy}px)`;
+    synth.pitchBendSemis = -(dy / maxR) * 2.0;
+    synth.vibratoDepth = Math.abs(dx / maxR);
+    synth.updateActivePitches();
+  }
+
+  stickWell.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    stickDragging = true;
+    stickWell.setPointerCapture(e.pointerId);
+    updateStickPosition(e.clientX, e.clientY);
+  });
+
+  stickWell.addEventListener("pointermove", (e) => {
+    if (!stickDragging) return;
+    updateStickPosition(e.clientX, e.clientY);
+  });
+
+  const resetStick = () => {
+    stickDragging = false;
+    stickNub.style.transform = "translate(0px, 0px)";
+    synth.pitchBendSemis = 0;
+    synth.vibratoDepth = 0;
+    synth.updateActivePitches();
+  };
+  stickWell.addEventListener("pointerup", resetStick);
+  stickWell.addEventListener("pointercancel", resetStick);
+
+  // Keyboard Support
+  const KEY_MAP = {
+    " ": "A",
+    "ArrowUp": "CU", "w": "CU", "W": "CU",
+    "ArrowDown": "CD", "s": "CD", "S": "CD",
+    "ArrowLeft": "CL", "a": "CL", "A": "CL",
+    "ArrowRight": "CR", "d": "CR", "D": "CR",
+    "b": "B", "B": "B",
+    "i": "DU", "I": "DU",
+    "k": "DD", "K": "DD",
+    "j": "DL", "J": "DL",
+    "l": "DR", "L": "DR"
+  };
+
   window.addEventListener("keydown", (e) => {
     if (e.repeat) return;
-    const keyMap = {
-      ArrowUp: "CU", w: "CU", W: "CU",
-      ArrowDown: "CD", s: "CD", S: "CD",
-      ArrowLeft: "CL", a: "CL", A: "CL",
-      ArrowRight: "CR", d: "CR", D: "CR",
-      " ": "A", Enter: "A", z: "A", Z: "A"
-    };
-    if (keyMap[e.key]) {
+    if (KEY_MAP[e.key]) {
       e.preventDefault();
-      handleNoteInput(keyMap[e.key], false, 0.42);
+      triggerNoteOn(KEY_MAP[e.key], "keyboard");
+    } else if (e.key === "q" || e.key === "Q") {
+      synth.modifiers.flat = true; document.getElementById("trig-l").classList.add("pressed"); synth.updateActivePitches();
+    } else if (e.key === "e" || e.key === "E") {
+      synth.modifiers.sharp = true; document.getElementById("trig-r").classList.add("pressed"); synth.updateActivePitches();
+    } else if (e.key === "Shift") {
+      synth.modifiers.octave = true; document.getElementById("trig-z").classList.add("pressed"); synth.updateActivePitches();
     }
   });
 
-  btnFlat.addEventListener("click", () => {
-    pitchShift = pitchShift === -1 ? 0 : -1;
-    btnFlat.classList.toggle("active", pitchShift === -1);
-    btnSharp.classList.remove("active");
+  window.addEventListener("keyup", (e) => {
+    if (KEY_MAP[e.key]) {
+      triggerNoteOff(KEY_MAP[e.key]);
+    } else if (e.key === "q" || e.key === "Q") {
+      synth.modifiers.flat = false; document.getElementById("trig-l").classList.remove("pressed"); synth.updateActivePitches();
+    } else if (e.key === "e" || e.key === "E") {
+      synth.modifiers.sharp = false; document.getElementById("trig-r").classList.remove("pressed"); synth.updateActivePitches();
+    } else if (e.key === "Shift") {
+      synth.modifiers.octave = false; document.getElementById("trig-z").classList.remove("pressed"); synth.updateActivePitches();
+    }
   });
 
-  btnSharp.addEventListener("click", () => {
-    pitchShift = pitchShift === 1 ? 0 : 1;
-    btnSharp.classList.toggle("active", pitchShift === 1);
-    btnFlat.classList.remove("active");
-  });
+  // Web Gamepad API
+  const gamepadPill = document.getElementById("gamepad-pill");
+  const gamepadText = document.getElementById("gamepad-text");
+  const prevPadButtons = {};
 
-  btnClearStaff.addEventListener("click", () => {
-    notesTrack.innerHTML = "";
-    recentBuffer = [];
-    activeNoteLabel.textContent = "Staff cleared";
-  });
+  function pollGamepad() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pad = pads && Array.from(pads).find((p) => p && p.connected);
 
-  btnMelodyBook.addEventListener("click", () => {
-    melodyModal.classList.remove("hidden");
-  });
+    if (pad) {
+      gamepadPill.classList.add("active");
+      gamepadText.textContent = pad.id.slice(0, 22);
 
-  btnCloseModal.addEventListener("click", () => {
-    melodyModal.classList.add("hidden");
-  });
+      const map = [
+        { idx: 0, note: "A" },
+        { idx: 1, note: "CR" },
+        { idx: 2, note: "CL" },
+        { idx: 3, note: "CU" },
+        { idx: 12, note: allControllerMode ? "DU" : "CU" },
+        { idx: 13, note: allControllerMode ? "DD" : "CD" },
+        { idx: 14, note: allControllerMode ? "DL" : "CL" },
+        { idx: 15, note: allControllerMode ? "DR" : "CR" }
+      ];
 
-  melodyModal.addEventListener("click", (e) => {
-    if (e.target === melodyModal) melodyModal.classList.add("hidden");
-  });
+      if (pad.axes.length >= 4) {
+        const rx = pad.axes[2];
+        const ry = pad.axes[3];
+        handleVirtualPadState("GP_CU", ry < -0.55, "CU");
+        handleVirtualPadState("GP_CD", ry > 0.55, "CD");
+        handleVirtualPadState("GP_CL", rx < -0.55, "CL");
+        handleVirtualPadState("GP_CR", rx > 0.55, "CR");
+      }
 
-  btnFreePlay.addEventListener("click", enterFreePlay);
-  btnAutoPlay.addEventListener("click", startAutoPlay);
-  btnLearnMode.addEventListener("click", startLearnMode);
-  btnStopSong.addEventListener("click", enterFreePlay);
+      map.forEach(({ idx, note }) => {
+        const pressed = pad.buttons[idx] && pad.buttons[idx].pressed;
+        handleVirtualPadState(`BTN_${idx}`, pressed, note);
+      });
 
-  buildMelodyBook();
+      const flatOn = (pad.buttons[4] && pad.buttons[4].pressed) || false;
+      const sharpOn = (pad.buttons[5] && pad.buttons[5].pressed) || false;
+      const octOn = (pad.buttons[6] && pad.buttons[6].pressed) || (pad.buttons[7] && pad.buttons[7].pressed) || false;
+
+      if (synth.modifiers.flat !== flatOn || synth.modifiers.sharp !== sharpOn || synth.modifiers.octave !== octOn) {
+        synth.modifiers.flat = flatOn;
+        synth.modifiers.sharp = sharpOn;
+        synth.modifiers.octave = octOn;
+        synth.updateActivePitches();
+      }
+
+      const startPressed = pad.buttons[9] && pad.buttons[9].pressed;
+      if (startPressed && !prevPadButtons["START"] && allControllerMode) {
+        playedHistory.length = 0;
+        drawStaff();
+      }
+      prevPadButtons["START"] = startPressed;
+
+      if (!stickDragging && pad.axes.length >= 2) {
+        const lx = Math.abs(pad.axes[0]) > 0.12 ? pad.axes[0] : 0;
+        const ly = Math.abs(pad.axes[1]) > 0.12 ? pad.axes[1] : 0;
+        synth.pitchBendSemis = -ly * 2.0;
+        synth.vibratoDepth = Math.abs(lx);
+        stickNub.style.transform = `translate(${lx * 34}px, ${ly * 34}px)`;
+        synth.updateActivePitches();
+      }
+    } else {
+      gamepadPill.classList.remove("active");
+      gamepadText.textContent = "No Gamepad";
+    }
+    requestAnimationFrame(pollGamepad);
+  }
+
+  function handleVirtualPadState(id, isPressed, noteKey) {
+    if (isPressed && !prevPadButtons[id]) {
+      triggerNoteOn(noteKey, "gamepad");
+    } else if (!isPressed && prevPadButtons[id]) {
+      triggerNoteOff(noteKey);
+    }
+    prevPadButtons[id] = isPressed;
+  }
+
+  requestAnimationFrame(pollGamepad);
+
+  // Microphone Modes
+  let micStream = null;
+  let micAnalyser = null;
+  let micRaf = null;
+  let lastHumNote = null;
+
+  const micPill = document.getElementById("mic-pill");
+  const micText = document.getElementById("mic-text");
+  const micMeterFill = document.getElementById("mic-meter-fill");
+  const micPitchLabel = document.getElementById("mic-pitch-label");
+  const btn3ds = document.getElementById("btn-mic-3ds");
+  const btnSw2 = document.getElementById("btn-mic-sw2");
+
+  async function toggleMicMode(targetMode) {
+    if (micMode === targetMode) {
+      stopMic();
+      return;
+    }
+    synth.ensureAudio();
+    try {
+      if (!micStream) {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const src = synth.audioCtx.createMediaStreamSource(micStream);
+        micAnalyser = synth.audioCtx.createAnalyser();
+        micAnalyser.fftSize = 2048;
+        src.connect(micAnalyser);
+      }
+      micMode = targetMode;
+      micPill.classList.add("active");
+      micText.textContent = targetMode === "3ds" ? "3DS Breath Mic" : "Switch 2 Pitch Mic";
+      btn3ds.classList.toggle("toggle-on", targetMode === "3ds");
+      btnSw2.classList.toggle("toggle-on", targetMode === "sw2");
+      if (!micRaf) processMicLoop();
+    } catch (_) {
+      alert("Microphone access requires HTTPS or localhost permission.");
+    }
+  }
+
+  function stopMic() {
+    micMode = "off";
+    micPill.classList.remove("active");
+    micText.textContent = "Mic Off";
+    btn3ds.classList.remove("toggle-on");
+    btnSw2.classList.remove("toggle-on");
+    micMeterFill.style.width = "0%";
+    micPitchLabel.textContent = "-- Hz";
+    if (synth.breathGain && synth.audioCtx) {
+      synth.breathGain.gain.setTargetAtTime(1.0, synth.audioCtx.currentTime, 0.05);
+    }
+    if (lastHumNote) { triggerNoteOff(lastHumNote); lastHumNote = null; }
+  }
+
+  function autoCorrelate(buf, sampleRate) {
+    let size = buf.length;
+    let rms = 0;
+    for (let i = 0; i < size; i++) rms += buf[i] * buf[i];
+    rms = Math.sqrt(rms / size);
+    if (rms < 0.025) return { freq: -1, rms };
+
+    let r1 = 0, r2 = size - 1, thres = 0.2;
+    for (let i = 0; i < size / 2; i++) if (Math.abs(buf[i]) < thres) { r1 = i; break; }
+    for (let i = 1; i < size / 2; i++) if (Math.abs(buf[size - i]) < thres) { r2 = size - i; break; }
+
+    const trimmed = buf.slice(r1, r2);
+    size = trimmed.length;
+    const c = new Array(size).fill(0);
+    for (let i = 0; i < size; i++) {
+      for (let j = 0; j < size - i; j++) {
+        c[i] += trimmed[j] * trimmed[j + i];
+      }
+    }
+    let d = 0;
+    while (c[d] > c[d + 1]) d++;
+    let maxval = -1, maxpos = -1;
+    for (let i = d; i < size; i++) {
+      if (c[i] > maxval) { maxval = c[i]; maxpos = i; }
+    }
+    return { freq: sampleRate / maxpos, rms };
+  }
+
+  function snapToOcarinaNote(freq) {
+    while (freq < 260) freq *= 2;
+    while (freq > 640) freq /= 2;
+    const candidates = ["A", "CD", "CR", "CL", "CU"];
+    let best = "A", minDiff = Infinity;
+    candidates.forEach((k) => {
+      const diff = Math.abs(BASE_NOTES[k].freq - freq);
+      if (diff < minDiff) { minDiff = diff; best = k; }
+    });
+    return best;
+  }
+
+  function processMicLoop() {
+    if (micMode === "off" || !micAnalyser) {
+      micRaf = null;
+      return;
+    }
+    const buf = new Float32Array(micAnalyser.fftSize);
+    micAnalyser.getFloatTimeDomainData(buf);
+    const { freq, rms } = autoCorrelate(buf, synth.audioCtx.sampleRate);
+
+    const pct = Math.min(100, Math.round(rms * 450));
+    micMeterFill.style.width = `${pct}%`;
+
+    if (micMode === "3ds") {
+      const targetGain = rms > 0.02 ? Math.min(1.3, rms * 5.5) : 0.05;
+      synth.breathGain.gain.setTargetAtTime(targetGain, synth.audioCtx.currentTime, 0.04);
+      micPitchLabel.textContent = `Breath ${pct}%`;
+    } else if (micMode === "sw2") {
+      synth.breathGain.gain.setTargetAtTime(1.0, synth.audioCtx.currentTime, 0.04);
+      if (freq > 80 && freq < 1400) {
+        micPitchLabel.textContent = `${Math.round(freq)} Hz`;
+        const snapped = snapToOcarinaNote(freq);
+        if (snapped !== lastHumNote) {
+          if (lastHumNote) triggerNoteOff(lastHumNote);
+          lastHumNote = snapped;
+          triggerNoteOn(snapped, "mic");
+        }
+      } else {
+        micPitchLabel.textContent = "-- Hz";
+        if (lastHumNote) {
+          triggerNoteOff(lastHumNote);
+          lastHumNote = null;
+        }
+      }
+    }
+
+    micRaf = requestAnimationFrame(processMicLoop);
+  }
+
+  btn3ds.addEventListener("click", () => toggleMicMode("3ds"));
+  btnSw2.addEventListener("click", () => toggleMicMode("sw2"));
 })();
