@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>N64 Zelda Instrument Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>N64 Zelda Instrument Studio</h1>
+    <div class="status-pills">
+      <div class="pill" id="gamepad-pill"><span class="dot"></span><span id="gamepad-text">No Gamepad</span></div>
+      <div class="pill" id="mic-pill"><span class="dot"></span><span id="mic-text">Mic Off</span></div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="instrument-group" id="instrument-selector">
+      <button class="chip selected" data-inst="ocarina">Ocarina</button>
+      <button class="chip" data-inst="deku">Deku Pipes</button>
+      <button class="chip" data-inst="goron">Goron Drums</button>
+      <button class="chip" data-inst="zora">Zora Guitar</button>
+    </div>
+
+    <div class="mode-group">
+      <button class="chip" id="btn-all-ctrl">All-Controller: OFF</button>
+      <button class="chip" id="btn-mic-3ds">3DS Breath Mic</button>
+      <button class="chip" id="btn-mic-sw2">Switch 2 Pitch Mic</button>
+      <button class="chip" id="btn-clear-staff">Clear Staff</button>
+    </div>
+  </div>
+
+  <div class="staff-card">
+    <div class="staff-header">
+      <span id="active-note-readout">Ready — Tap buttons, use keyboard (WASD/Arrows + Space), or plug in a gamepad</span>
+      <span id="recognized-banner"></span>
+    </div>
+    <canvas id="staff-canvas" width="900" height="145"></canvas>
+    <div class="mic-bar-wrap">
+      <span>Mic Input</span>
+      <div class="mic-meter"><div class="mic-meter-fill" id="mic-meter-fill"></div></div>
+      <span id="mic-pitch-label">-- Hz</span>
+    </div>
+  </div>
+
+  <div class="controller-deck">
+    <div class="deck-section">
+      <div class="section-label">Triggers &amp; Analog Stick</div>
+      <div class="triggers-row">
+        <button class="trig-btn" data-mod="flat" id="trig-l">L (-1 Semi)</button>
+        <button class="trig-btn" data-mod="octave" id="trig-z">Z (+1 Oct)</button>
+        <button class="trig-btn" data-mod="sharp" id="trig-r">R (+1 Semi)</button>
+      </div>
+      <div class="stick-well" id="stick-well">
+        <div class="stick-nub" id="stick-nub"></div>
+      </div>
+      <div class="hint-text">Drag stick: Up/Down = Pitch Bend · Left/Right = Vibrato</div>
+    </div>
+
+    <div class="deck-section">
+      <div class="section-label">D-Pad (All-Controller Low Harmony)</div>
+      <div class="dpad-grid">
+        <div></div>
+        <button class="dpad-btn" data-dpad="DU">▲<span>G3</span></button>
+        <div></div>
+        <button class="dpad-btn" data-dpad="DL">◀<span>F3</span></button>
+        <div class="dpad-center">PAD</div>
+        <button class="dpad-btn" data-dpad="DR">▶<span>E3</span></button>
+        <div></div>
+        <button class="dpad-btn" data-dpad="DD">▼<span>C3</span></button>
+        <div></div>
+      </div>
+      <div class="hint-text">Enable "All-Controller" for bass notes &amp; B drone</div>
+    </div>
+
+    <div class="deck-section">
+      <div class="section-label">Ocarina Notes (10s Sustain)</div>
+      <div class="face-cluster">
+        <div class="ab-col">
+          <button class="n64-btn btn-b" id="btn-B" data-note="B">B<span class="sub">Drone</span></button>
+          <button class="n64-btn btn-a" id="btn-A" data-note="A">A<span class="sub">D4</span></button>
+        </div>
+        <div class="c-diamond">
+          <div></div>
+          <button class="n64-btn btn-c" id="btn-CU" data-note="CU">C▲<span class="sub">D5</span></button>
+          <div></div>
+          <button class="n64-btn btn-c" id="btn-CL" data-note="CL">C◀<span class="sub">B4</span></button>
+          <div></div>
+          <button class="n64-btn btn-c" id="btn-CR" data-note="CR">C▶<span class="sub">A4</span></button>
+          <div></div>
+          <button class="n64-btn btn-c" id="btn-CD" data-note="CD">C▼<span class="sub">F4</span></button>
+          <div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="melody-panel">
+    <div class="tabs">
+      <button class="chip selected" id="tab-zelda">Zelda Franchise</button>
+      <button class="chip" id="tab-meme">Meme &amp; Pop Songs</button>
+      <span class="tab-hint">Tap any song card to preview melody</span>
+    </div>
+    <div class="song-grid" id="song-grid"></div>
+  </div>
+
+  <footer>
+    Keyboard: Space = A · W/A/S/D or Arrows = C-Buttons · Q/E/Shift = Flat/Sharp/Octave · I/J/K/L = D-Pad · B = Drone
+  </footer>
+</div>
+
+<script src="songs.js"></script>
+<script src="audio-engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
